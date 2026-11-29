@@ -143,4 +143,87 @@ Built by a two-member team for the LLM Apps hackathon.
 - Build instructor dashboards.
 - Support more advanced SQL topics and real-world datasets.
 
+---
+
+## 🚀 Getting Started
+
+### Prerequisites
+
+- Node.js ≥ 18 (verified on Node.js with built-in `node:test`)
+- npm
+
+### 1. Backend Setup
+
+```bash
+cd backend
+cp .env.example .env
+npm install
+npm run dev
+```
+
+The API server initializes both SQLite databases (`backend/data/querycoach.db` and `backend/data/exercises.db`) automatically on first startup and runs at `http://localhost:3000`. (If port `3000` is reserved on Windows with `EACCES`, set `PORT=3050` in `backend/.env` and `VITE_API_TARGET=http://localhost:3050` when running the frontend.)
+
+**Environment Variables (`backend/.env`):**
+- `PORT` — API port (default: `3000`)
+- `GEMINI_API_KEY` — Optional Google Gemini API key for AI-powered misconception explanations. When omitted or unavailable, QueryCoach automatically falls back to its deterministic SQL misconception analyzer.
+- `FRONTEND_URL` — Allowed CORS origin (default: `http://localhost:5173`)
+
+### 2. Frontend Setup
+
+In a separate terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173` (Vite proxies `/api/*` requests to `http://localhost:3000`).
+
+### 3. Optional Demo Learner Data
+
+To explore populated dashboards, analytics charts, misconception patterns, and pre/post score gains immediately without touching the clean onboarding flow for `Default Student`, run:
+
+```bash
+cd backend
+npm run seed:demo
+```
+
+This creates **Demo Student (Sarah Chen)** with completed diagnostic and post assessments, practice submissions, misconception logs, and learning sessions evaluated through the real SQL engine. Use the **Active Learner** switcher in the top header to switch between `Default Student` and `Demo Student (Sarah Chen)`.
+
+### 4. Tests, Linting & Production Build
+
+```bash
+# Backend integration & SQL security tests (57 tests)
+cd backend
+npm test
+
+# Frontend lint & production bundle
+cd frontend
+npm run lint
+npm run build
+```
+
+> **Note:** Running `npm test` recreates clean `querycoach.db` and `exercises.db` files for test isolation. Re-run `npm run seed:demo` afterward if you want the demo learner profile back.
+
+### 5. Key API Endpoints
+
+| Route | Purpose |
+|---|---|
+| `GET /api/health` | Service status & Gemini configuration check |
+| `GET /api/sql/schema` | Sample employee DB schema metadata (`departments`, `employees`, `projects`, `employee_projects`) |
+| `POST /api/sql/execute` | Hardened read-only `SELECT` SQL execution |
+| `GET /api/exercises` & `POST /api/exercises/:id/submit` | 28 concept-mapped exercises, deterministic grading, submission persistence & mistake analysis |
+| `POST /api/assessments/start` & `:id/submit` | Diagnostic / post assessment sessions with non-repeating retake selection |
+| `GET /api/assessments/history` & `/comparison` | Persistent assessment history & pre/post concept comparison |
+| `GET /api/progress` & `/analytics` | Concept mastery, weakness detection, accuracy trends & misconception patterns |
+| `GET /api/recommendations` & `/lessons` | Adaptive exercise recommendations & structured concept modules |
+| `POST /api/analyze` | Misconception diagnosis & 3 progressive hints (Gemini + deterministic fallback) |
+
+### 6. Deployment Notes
+
+- **Backend (Render / Railway / Node host):** Set root directory to `backend`, build command `npm install`, start command `npm start`, and configure `PORT`, `FRONTEND_URL`, and optional `GEMINI_API_KEY`.
+- **Frontend (Vercel / Netlify / Static host):** Set root directory to `frontend`, build command `npm run build`, output directory `dist`, and route `/api/*` to the deployed backend URL.
+
+
 
