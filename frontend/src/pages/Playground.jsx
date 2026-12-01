@@ -25,7 +25,7 @@ import TeachingExampleCard from '../components/common/TeachingExampleCard';
 import DatasetManagerPanel from '../components/playground/DatasetManagerPanel';
 import DatasetImportModal from '../components/playground/DatasetImportModal';
 
-const SANDBOX_STARTER_SQL = 'SELECT first_name, last_name, job_title\nFROM employees\nLIMIT 10;';
+
 
 const DIFFICULTY_LABELS = {
   1: { label: 'Beginner', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
@@ -55,7 +55,7 @@ export default function Playground() {
   const [mode, setMode] = useState(paramSql ? 'sandbox' : 'exercise');
   const [activeExerciseId, setActiveExerciseId] = useState(paramExercise);
 
-  const [sql, setSql] = useState(SANDBOX_STARTER_SQL);
+  const [sql, setSql] = useState(paramSql);
   const [editorResetKey, setEditorResetKey] = useState(0);
   const [running, setRunning] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -95,18 +95,18 @@ export default function Playground() {
           const found = fetchedExercises.find((e) => e.id === paramExercise);
           setMode('exercise');
           setActiveExerciseId(found.id);
-          setSql((prev) => (activeExerciseId === found.id && prev ? prev : found.starterSql));
+          setSql('');
         } else if (paramConcept) {
           setSelectedConcept(paramConcept);
           const firstForConcept = fetchedExercises.find((e) => e.concept === paramConcept);
           if (firstForConcept) {
             setMode('exercise');
             setActiveExerciseId(firstForConcept.id);
-            setSql(firstForConcept.starterSql);
+            setSql('');
           }
         } else if (fetchedExercises.length > 0 && !activeExerciseId) {
           setActiveExerciseId(fetchedExercises[0].id);
-          setSql(fetchedExercises[0].starterSql);
+          setSql('');
         }
       } catch (err) {
         if (active) setExecError(err.message);
@@ -134,21 +134,18 @@ export default function Playground() {
     setEvaluation(null);
     setAnalysis(null);
     setWorkspaceNotice(null);
+    setSql('');
+    setEditorResetKey((k) => k + 1);
 
     if (!dsOrNull) {
       setActiveDatasetId(null);
       setSchema(baseSchema);
-      if (mode === 'sandbox') {
-        setSql(SANDBOX_STARTER_SQL);
-        setEditorResetKey((k) => k + 1);
-      }
       return;
     }
 
     setMode('sandbox');
     setActiveDatasetId(dsOrNull.id);
-    setSql(`SELECT *\nFROM ${dsOrNull.tableName}\nLIMIT 20;`);
-    setEditorResetKey((k) => k + 1);
+
     try {
       const dsSchema = await api.getDatasetSchema(dsOrNull.id);
       setSchema(dsSchema);
@@ -169,14 +166,26 @@ export default function Playground() {
   const handleDatasetsChanged = async (updatedDataset, deletedId) => {
     if (deletedId) {
       setDatasets((prev) => prev.filter((d) => d.id !== deletedId));
+
+      if (activeDatasetId === deletedId) {
+        setActiveDatasetId(null);
+        setSchema(baseSchema);
+        setSql('');
+        setEditorResetKey((k) => k + 1);
+      }
+
       return;
     }
+
     if (updatedDataset) {
-      setDatasets((prev) => prev.map((d) => (d.id === updatedDataset.id ? updatedDataset : d)));
+      setDatasets((prev) =>
+        prev.map((d) => (d.id === updatedDataset.id ? updatedDataset : d))
+      );
+
       if (activeDatasetId === updatedDataset.id) {
         const dsSchema = await api.getDatasetSchema(updatedDataset.id);
         setSchema(dsSchema);
-        setSql(`SELECT *\nFROM ${updatedDataset.tableName}\nLIMIT 20;`);
+        setSql('');
         setEditorResetKey((k) => k + 1);
       }
     }
@@ -185,11 +194,12 @@ export default function Playground() {
   const selectExercise = (id) => {
     const found = exercises.find((e) => e.id === id);
     if (!found) return;
+
     setActiveDatasetId(null);
     setSchema(baseSchema);
     setMode('exercise');
     setActiveExerciseId(found.id);
-    setSql(found.starterSql);
+    setSql('');
     setExecResult(null);
     setExecError(null);
     setEvaluation(null);
@@ -201,25 +211,33 @@ export default function Playground() {
   };
 
   const handleRunQuery = async () => {
-    if (running || submitting) return;
-    setRunning(true);
-    setExecError(null);
-    setEvaluation(null);
-    setAnalysis(null);
-    setWorkspaceNotice(null);
-    try {
-      const res =
-        mode === 'sandbox' && activeDatasetId
-          ? await api.executeDatasetSql(activeDatasetId, sql)
-          : await api.executeSql(sql);
-      setExecResult(res);
-    } catch (err) {
-      setExecResult(null);
-      setExecError(err.message);
-    } finally {
-      setRunning(false);
-    }
-  };
+  if (running || submitting) return;
+
+  if (!sql.trim()) {
+    setExecResult(null);
+    setExecError('Please enter a SQL query before running.');
+    return;
+  }
+
+  setRunning(true);
+  setExecError(null);
+  setEvaluation(null);
+  setAnalysis(null);
+  setWorkspaceNotice(null);
+
+  try {
+    const res = activeDatasetId
+      ? await api.executeDatasetSql(activeDatasetId, sql)
+      : await api.executeSql(sql);
+
+    setExecResult(res);
+  } catch (err) {
+    setExecResult(null);
+    setExecError(err.message);
+  } finally {
+    setRunning(false);
+  }
+};
 
   const handleSubmitAnswer = async () => {
     if (!activeExercise || running || submitting) return;
@@ -259,19 +277,13 @@ export default function Playground() {
   };
 
   const handleResetQuery = () => {
-    let starter = paramSql || SANDBOX_STARTER_SQL;
-    if (mode === 'exercise' && activeExercise) {
-      starter = activeExercise.starterSql;
-    } else if (mode === 'sandbox' && activeDataset) {
-      starter = `SELECT *\nFROM ${activeDataset.tableName}\nLIMIT 20;`;
-    }
-    setSql(starter);
+    setSql('');
     setExecResult(null);
     setExecError(null);
     setEvaluation(null);
     setAnalysis(null);
     setEditorResetKey((k) => k + 1);
-    setWorkspaceNotice('Starter query restored and editor output cleared. Saved progress was preserved.');
+    setWorkspaceNotice('Editor cleared. Your saved progress has been preserved.');
   };
 
   const handleConfirmResetWorkspace = async () => {
@@ -285,11 +297,7 @@ export default function Playground() {
         setSchema(res.schema);
       }
       setActiveDatasetId(null);
-      const starter =
-        mode === 'exercise' && activeExercise
-          ? activeExercise.starterSql
-          : SANDBOX_STARTER_SQL;
-      setSql(starter);
+      setSql('');
       setExecResult(null);
       setEvaluation(null);
       setAnalysis(null);
@@ -322,11 +330,13 @@ export default function Playground() {
               if (activeDatasetId) {
                 setActiveDatasetId(null);
                 setSchema(baseSchema);
-                if (activeExercise) {
-                  setSql(activeExercise.starterSql);
-                  setEditorResetKey((k) => k + 1);
-                }
               }
+              setSql('');
+              setExecResult(null);
+              setExecError(null);
+              setEvaluation(null);
+              setAnalysis(null);
+              setEditorResetKey((k) => k + 1);
             }}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
               mode === 'exercise'
@@ -340,8 +350,12 @@ export default function Playground() {
             type="button"
             onClick={() => {
               setMode('sandbox');
+              setSql('');
+              setExecResult(null);
+              setExecError(null);
               setEvaluation(null);
               setAnalysis(null);
+              setEditorResetKey((k) => k + 1);
             }}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
               mode === 'sandbox'
@@ -696,7 +710,7 @@ export default function Playground() {
                   Reset SQL Workspace?
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                  This will restore the original Employee Sample Database state, clear temporary editor results and error messages, and reset your active query to the starter SQL.
+                  This will restore the original Employee Sample Database state and clear the SQL editor, temporary results, and error messages.
                 </p>
                 <p className="text-xs text-emerald-300 pt-1">
                   Your account, completed assessments, exercise submissions, and learning history will remain preserved.
