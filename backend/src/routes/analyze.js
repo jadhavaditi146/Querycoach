@@ -1,8 +1,11 @@
 const express = require('express');
 const { analyzeMistake } = require('../services/aiAnalyzer');
 const { requireBodyFields } = require('../middleware/validateInput');
+const { requireAuth, resolveOwnedStudentId } = require('../middleware/auth');
 
 const router = express.Router();
+
+router.use(requireAuth);
 
 /**
  * POST /api/analyze
@@ -11,7 +14,7 @@ const router = express.Router();
  */
 router.post('/', requireBodyFields('questionId', 'query'), async (req, res, next) => {
   try {
-    const studentId = parseInt(req.body.studentId, 10) || 1;
+    const studentId = resolveOwnedStudentId(req);
     const { questionId, query, persist = false } = req.body;
 
     const result = await analyzeMistake({

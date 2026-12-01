@@ -8,6 +8,7 @@
  * Run with: npm run seed:demo
  */
 
+const bcrypt = require('bcrypt');
 const { initDatabases } = require('./init');
 const { getAppDb, closeAll } = require('./connection');
 const { concepts } = require('../data/concepts');
@@ -17,6 +18,7 @@ const { detectMisconceptionPattern } = require('../services/fallbackAnalyzer');
 const { refreshConceptMastery } = require('../services/performanceTracker');
 
 const DEMO_STUDENT_NAME = 'Demo Student (Sarah Chen)';
+const DEMO_STUDENT_EMAIL = 'demo@querycoach.local';
 
 function seedDemoStudent() {
   initDatabases();
@@ -39,12 +41,19 @@ function seedDemoStudent() {
       return { student, created: false };
     }
   } else {
-    const info = db
-      .prepare("INSERT INTO students (name, created_at) VALUES (?, datetime('now', '-3 days'))")
-      .run(DEMO_STUDENT_NAME);
+    const maxUserId = db.prepare('SELECT COALESCE(MAX(id), 0) AS maxId FROM users').get().maxId;
+    const maxStudentId = db.prepare('SELECT COALESCE(MAX(id), 0) AS maxId FROM students').get().maxId;
+    const nextId = Math.max(maxUserId, maxStudentId) + 1;
+    db.prepare("INSERT INTO students (id, name, created_at) VALUES (?, ?, datetime('now', '-3 days'))")
+      .run(nextId, DEMO_STUDENT_NAME);
+    const demoHash = bcrypt.hashSync('demo1234', 10);
+    db.prepare(`
+      INSERT OR IGNORE INTO users (id, name, email, password_hash, is_guest, created_at)
+      VALUES (?, ?, ?, ?, 0, datetime('now', '-3 days'))
+    `).run(nextId, DEMO_STUDENT_NAME, DEMO_STUDENT_EMAIL, demoHash);
     student = db
       .prepare('SELECT id, name, created_at FROM students WHERE id = ?')
-      .get(info.lastInsertRowid);
+      .get(nextId);
   }
 
   const studentId = student.id;

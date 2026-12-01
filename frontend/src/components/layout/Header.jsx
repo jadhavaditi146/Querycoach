@@ -1,23 +1,22 @@
 import { useState } from 'react';
-import { Menu, UserPlus, User, Check } from 'lucide-react';
+import { Menu, User, LogOut, Pencil, Check, X } from 'lucide-react';
 import { useStudent } from '../../context/useStudent';
 
 export default function Header({ onOpenSidebar, title }) {
-  const { students, studentId, selectStudent, createStudent } = useStudent();
-  const [showNewForm, setShowNewForm] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [creating, setCreating] = useState(false);
+  const { activeStudent, logout, updateProfile } = useStudent();
+  const [editingName, setEditingName] = useState(false);
+  const [draftName, setDraftName] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  const handleCreate = async (e) => {
+  const handleSaveName = async (e) => {
     e.preventDefault();
-    if (!newName.trim() || creating) return;
-    setCreating(true);
+    if (!draftName.trim() || saving) return;
+    setSaving(true);
     try {
-      await createStudent(newName.trim());
-      setNewName('');
-      setShowNewForm(false);
+      await updateProfile(draftName.trim());
+      setEditingName(false);
     } finally {
-      setCreating(false);
+      setSaving(false);
     }
   };
 
@@ -38,57 +37,69 @@ export default function Header({ onOpenSidebar, title }) {
       </div>
 
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
-        {showNewForm ? (
-          <form onSubmit={handleCreate} className="flex items-center gap-1.5">
+        {editingName ? (
+          <form onSubmit={handleSaveName} className="flex items-center gap-1.5">
             <input
               type="text"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Learner name..."
-              className="w-28 sm:w-44 px-2.5 py-1.5 text-xs rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
+              value={draftName}
+              onChange={(e) => setDraftName(e.target.value)}
+              placeholder="Your name..."
+              className="w-28 sm:w-44 px-2.5 py-1.5 text-xs rounded-lg bg-slate-900 border border-slate-700 text-slate-100 focus:outline-none focus:border-indigo-500"
               autoFocus
             />
             <button
               type="submit"
-              disabled={creating || !newName.trim()}
+              disabled={saving || draftName.trim().length < 2}
               className="p-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white"
-              title="Create learner"
+              title="Save name"
             >
               <Check className="w-4 h-4" />
             </button>
             <button
               type="button"
-              onClick={() => setShowNewForm(false)}
-              className="px-2 py-1 text-xs text-slate-400 hover:text-slate-200"
+              onClick={() => setEditingName(false)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200"
+              title="Cancel"
             >
-              Cancel
+              <X className="w-4 h-4" />
             </button>
           </form>
         ) : (
           <>
-            <div className="flex items-center gap-1.5 sm:gap-2 bg-slate-900 border border-slate-800 rounded-lg px-2 sm:px-2.5 py-1.5 min-w-0">
+            <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 min-w-0">
               <User className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-              <select
-                aria-label="Active learner"
-                value={studentId}
-                onChange={(e) => selectStudent(Number(e.target.value))}
-                className="bg-transparent text-xs sm:text-sm text-slate-200 focus:outline-none cursor-pointer max-w-[115px] sm:max-w-[210px] md:max-w-none truncate"
-              >
-                {students.map((s) => (
-                  <option key={s.id} value={s.id} className="bg-slate-900 text-slate-100">
-                    {s.name}
-                  </option>
-                ))}
-              </select>
+              <div className="min-w-0">
+                <span className="block text-xs sm:text-sm font-medium text-slate-200 max-w-[115px] sm:max-w-[180px] truncate leading-tight">
+                  {activeStudent?.name || 'Learner'}
+                </span>
+                <span className="hidden sm:block text-[10px] text-slate-400 max-w-[180px] truncate leading-tight">
+                  {activeStudent?.isGuest ? 'Guest Session' : activeStudent?.email}
+                </span>
+              </div>
+              {activeStudent && !activeStudent.isGuest && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftName(activeStudent.name || '');
+                    setEditingName(true);
+                  }}
+                  className="p-1 rounded text-slate-400 hover:text-slate-200 hover:bg-slate-800"
+                  title="Edit profile name"
+                  aria-label="Edit profile name"
+                >
+                  <Pencil className="w-3 h-3" />
+                </button>
+              )}
             </div>
+
             <button
               type="button"
-              onClick={() => setShowNewForm(true)}
-              className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-xs font-medium text-slate-300 transition-colors shrink-0"
-              title="Add new learner profile"
+              onClick={logout}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-xs font-medium text-slate-300 transition-colors shrink-0"
+              title="Sign out"
             >
-              <UserPlus className="w-3.5 h-3.5 text-indigo-400" />
-              <span className="hidden sm:inline">New Learner</span>
+              <LogOut className="w-3.5 h-3.5 text-rose-400" />
+              <span className="hidden sm:inline">Sign Out</span>
             </button>
           </>
         )}

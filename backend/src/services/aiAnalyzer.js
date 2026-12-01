@@ -40,11 +40,12 @@ ${question.expectedSql}
 Respond strictly in valid JSON with this exact schema (no markdown fences):
 {
   "misconceptionType": "short_snake_case_identifier",
+  "misconception": "One concise sentence describing the student's conceptual misunderstanding",
   "explanation": "2-3 beginner-friendly sentences explaining the conceptual mistake based on the evaluator evidence without revealing the full answer.",
   "hints": [
     "Hint 1: Gentle conceptual nudge",
     "Hint 2: Specific clause or logic clue referencing their mistake",
-    "Hint 3: Concrete structural correction step without pasting the full solution"
+    "Hint 3: Partial SQL structure correction step without pasting the full solution"
   ]
 }`;
 }
@@ -66,10 +67,14 @@ function parseGeminiJson(rawText) {
   ) {
     throw new Error('Malformed JSON schema from Gemini');
   }
+  const hints = parsed.hints.slice(0, 3).map((h) => String(h).trim());
   return {
     misconceptionType: parsed.misconceptionType.trim().slice(0, 80),
+    misconception: typeof parsed.misconception === 'string' && parsed.misconception.trim()
+      ? parsed.misconception.trim()
+      : null,
     explanation: parsed.explanation.trim(),
-    hints: parsed.hints.slice(0, 3).map((h) => String(h).trim()),
+    hints,
   };
 }
 
@@ -132,7 +137,11 @@ async function analyzeMistake({
         ...fallback,
         source: 'gemini',
         misconceptionType: parsed.misconceptionType || fallback.misconceptionType,
+        misconception: parsed.misconception || fallback.misconception,
         explanation: parsed.explanation,
+        hint1: parsed.hints[0],
+        hint2: parsed.hints[1],
+        hint3: parsed.hints[2],
         hints: parsed.hints,
       };
     } catch (err) {

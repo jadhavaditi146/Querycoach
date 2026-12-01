@@ -2,20 +2,20 @@ const express = require('express');
 const {
   getStudentProgress,
   getLearningAnalytics,
-  listStudents,
-  createStudent,
 } = require('../services/performanceTracker');
 const { detectWeaknesses } = require('../services/weaknessDetector');
-const { requireBodyFields } = require('../middleware/validateInput');
+const { requireAuth, resolveOwnedStudentId } = require('../middleware/auth');
 
 const router = express.Router();
+
+router.use(requireAuth);
 
 /**
  * GET /api/progress
  */
 router.get('/', (req, res, next) => {
   try {
-    const studentId = parseInt(req.query.studentId, 10) || 1;
+    const studentId = resolveOwnedStudentId(req);
     const progress = getStudentProgress(studentId);
     const weaknesses = detectWeaknesses(studentId);
     res.json({
@@ -33,7 +33,7 @@ router.get('/', (req, res, next) => {
  */
 router.get('/analytics', (req, res, next) => {
   try {
-    const studentId = parseInt(req.query.studentId, 10) || 1;
+    const studentId = resolveOwnedStudentId(req);
     const analytics = getLearningAnalytics(studentId);
     res.json(analytics);
   } catch (err) {
@@ -43,25 +43,10 @@ router.get('/analytics', (req, res, next) => {
 
 /**
  * GET /api/progress/students
+ * Only exposes the authenticated learner's own profile (prevents cross-user enumeration).
  */
-router.get('/students', (req, res, next) => {
-  try {
-    res.json({ students: listStudents() });
-  } catch (err) {
-    next(err);
-  }
-});
-
-/**
- * POST /api/progress/students
- */
-router.post('/students', requireBodyFields('name'), (req, res, next) => {
-  try {
-    const student = createStudent(req.body.name);
-    res.status(201).json({ student });
-  } catch (err) {
-    next(err);
-  }
+router.get('/students', (req, res) => {
+  res.json({ students: [req.user] });
 });
 
 module.exports = router;

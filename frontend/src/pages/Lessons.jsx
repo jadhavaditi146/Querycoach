@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BookOpen, Play, ArrowRight, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { BookOpen, ArrowRight, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { api } from '../services/api';
 import { useStudent } from '../context/useStudent';
+import TeachingExampleCard from '../components/common/TeachingExampleCard';
 
 const STATUS_BADGES = {
   mastered: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
@@ -72,10 +73,10 @@ export default function Lessons() {
           <span>SQL Concept Modules</span>
         </div>
         <h2 className="text-lg font-semibold text-slate-100 mt-1">
-          Structured Concept Guides & Live Examples
+          Structured Concept Guides &amp; Independent Examples ({lessons.length} Modules)
         </h2>
         <p className="text-xs sm:text-sm text-slate-400 mt-1">
-          Each module tracks your real mastery level and links directly to runnable examples and exercises on the employee database.
+          Each module tracks your real mastery level and exercise completion, teaches concepts with independent examples, and connects to curated SQL practice and module quizzes.
         </p>
       </div>
 
@@ -97,6 +98,15 @@ export default function Lessons() {
                     {lesson.status.replace('_', ' ')}
                     {lesson.totalAttempts > 0 ? ` · ${lesson.masteryLevel}%` : ''}
                   </span>
+                  <span className="text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300">
+                    {lesson.solvedCount || 0}/{lesson.totalExercises || lesson.exercises?.length || 0} solved
+                  </span>
+                  {lesson.isCompleted && (
+                    <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                      <CheckCircle2 className="w-3 h-3" />
+                      Completed
+                    </span>
+                  )}
                 </div>
                 <h3 className="text-base sm:text-lg font-semibold text-slate-100 mt-1">
                   {lesson.name}
@@ -104,13 +114,21 @@ export default function Lessons() {
                 <p className="text-xs sm:text-sm text-slate-400 mt-1">{lesson.summary || lesson.description}</p>
               </div>
 
-              <Link
-                to={`/playground?concept=${lesson.id}`}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-medium text-white shrink-0 transition-colors"
-              >
-                <span>Practice {lesson.exercises?.length || 0} Exercises</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Link
+                  to={`/assessment?type=concept&concept=${lesson.id}`}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 transition-colors"
+                >
+                  <span>Module Quiz</span>
+                </Link>
+                <Link
+                  to={`/playground?concept=${lesson.id}`}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-medium text-white transition-colors"
+                >
+                  <span>Practice {lesson.exercises?.length || 0} Exercises</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -127,24 +145,21 @@ export default function Lessons() {
                   </div>
                 )}
 
-                {lesson.exampleSql && (
-                  <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
-                        Example: {lesson.exampleTitle}
-                      </span>
-                      <Link
-                        to={`/playground?sql=${encodeURIComponent(lesson.exampleSql)}`}
-                        className="inline-flex items-center gap-1 text-xs text-indigo-400 hover:text-indigo-300"
-                      >
-                        <Play className="w-3 h-3" />
-                        <span>Run in Playground</span>
-                      </Link>
-                    </div>
-                    <pre className="text-xs font-mono text-slate-200 overflow-x-auto">
-                      {lesson.exampleSql}
-                    </pre>
-                  </div>
+                {lesson.teachingExample ? (
+                  <TeachingExampleCard example={lesson.teachingExample} />
+                ) : (
+                  lesson.exampleSql && (
+                    <TeachingExampleCard
+                      example={{
+                        title: lesson.exampleTitle,
+                        datasetName: lesson.exampleDataset,
+                        question: lesson.exampleQuestion,
+                        query: lesson.exampleSql,
+                        explanation: lesson.exampleExplanation,
+                        expectedOutput: lesson.exampleExpectedOutput,
+                      }}
+                    />
+                  )
                 )}
               </div>
 
