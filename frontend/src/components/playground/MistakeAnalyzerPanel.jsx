@@ -6,7 +6,9 @@ import {
   Lightbulb,
   ArrowRight,
   ChevronRight,
+  BookOpenCheck,
 } from 'lucide-react';
+import TeachingExampleCard from '../common/TeachingExampleCard';
 
 export default function MistakeAnalyzerPanel({
   evaluation,
@@ -14,6 +16,7 @@ export default function MistakeAnalyzerPanel({
   onSelectExercise,
 }) {
   const [revealedHints, setRevealedHints] = useState(0);
+  const [showExample, setShowExample] = useState(false);
 
   if (!evaluation) return null;
 
@@ -35,7 +38,10 @@ export default function MistakeAnalyzerPanel({
     );
   }
 
-  const hints = analysis?.hints || [];
+  const hints =
+    analysis?.hints?.length > 0
+      ? analysis.hints
+      : [analysis?.hint1, analysis?.hint2, analysis?.hint3].filter(Boolean);
   const nextHintIndex = Math.min(revealedHints, hints.length);
 
   return (
@@ -53,6 +59,11 @@ export default function MistakeAnalyzerPanel({
                 {evaluation.errorType}
               </span>
             )}
+            {analysis?.concept && (
+              <span className="text-[11px] px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                {analysis.concept}
+              </span>
+            )}
           </div>
           <p className="text-xs sm:text-sm text-slate-200">{evaluation.summary}</p>
         </div>
@@ -65,14 +76,20 @@ export default function MistakeAnalyzerPanel({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-purple-300">
                 <Sparkles className="w-4 h-4" />
-                <span>Misconception Diagnosis</span>
+                <span>Conceptual Diagnosis</span>
               </div>
               <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-300">
                 {analysis.source === 'gemini' ? 'Gemini AI Tutor' : 'Deterministic Tutor'}
               </span>
             </div>
 
-            <p className="text-sm text-slate-200 leading-relaxed">
+            {analysis.misconception && (
+              <p className="text-xs sm:text-sm font-semibold text-purple-100">
+                {analysis.misconception}
+              </p>
+            )}
+
+            <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
               {analysis.explanation}
             </p>
 
@@ -128,11 +145,33 @@ export default function MistakeAnalyzerPanel({
             </div>
           )}
 
+          {/* Independent Teaching Example */}
+          {analysis.example && (
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => setShowExample((v) => !v)}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-300 hover:text-blue-200"
+              >
+                <BookOpenCheck className="w-3.5 h-3.5" />
+                <span>
+                  {showExample
+                    ? 'Hide Independent Teaching Example'
+                    : 'View Independent Teaching Example (Different Dataset)'}
+                </span>
+              </button>
+              {showExample && <TeachingExampleCard example={analysis.example} />}
+            </div>
+          )}
+
           {/* Targeted Practice Recommendation */}
           {analysis.recommendedPractice && onSelectExercise && (
             <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-slate-400">
-                Recommended warm-up: <strong className="text-slate-200">{analysis.recommendedPractice.title}</strong>
+                Targeted next exercise:{' '}
+                <strong className="text-slate-200">
+                  {analysis.nextExercise || analysis.recommendedPractice.title}
+                </strong>
               </span>
               <button
                 type="button"

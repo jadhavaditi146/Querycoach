@@ -1,16 +1,19 @@
 const express = require('express');
 const { concepts, getConceptById } = require('../data/concepts');
 const { getAllQuestions, getQuestionById } = require('../data/questions');
+const { getTeachingExampleForConcept } = require('../data/teachingExamples');
 const { evaluateQuery } = require('../services/queryEvaluator');
 const { recordExerciseSubmission } = require('../services/performanceTracker');
 const { analyzeMistake } = require('../services/aiAnalyzer');
 const { getAppDb } = require('../database/connection');
 const { requireBodyFields } = require('../middleware/validateInput');
+const { requireAuth, resolveOwnedStudentId } = require('../middleware/auth');
 
 const router = express.Router();
 
 function sanitizeExercise(q, solvedIds = new Set()) {
   const conceptMeta = getConceptById(q.concept);
+  const teachingExample = getTeachingExampleForConcept(q.concept);
   return {
     id: q.id,
     title: q.title,
@@ -22,25 +25,44 @@ function sanitizeExercise(q, solvedIds = new Set()) {
     hints: q.hints,
     requireOrder: Boolean(q.requireOrder),
     solved: solvedIds.has(q.id),
+    teachingExample: teachingExample
+      ? {
+          id: teachingExample.id,
+          title: teachingExample.title,
+          datasetName: teachingExample.datasetName,
+          question: teachingExample.question,
+          query: teachingExample.query,
+          explanation: teachingExample.explanation,
+          expectedOutput: teachingExample.expectedOutput,
+        }
+      : null,
   };
 }
 
 /**
  * GET /api/exercises
- * Lists all exercises (optionally filtered by concept/difficulty) plus solved status for studentId.
+ * Lists all exercises (optionally filtered by concept/difficulty).
+ * Includes solved status when authenticated; rejects cross-user studentId requests.
  */
 router.get('/', (req, res, next) => {
   try {
-    const { concept, difficulty, studentId = '1' } = req.query;
-    const parsedStudentId = parseInt(studentId, 10) || 1;
+    const { concept, difficulty, studentId } = req.query;
+    let solvedIds = new Set();
 
-    const db = getAppDb();
-    const solvedRows = db.prepare(`
-      SELECT DISTINCT exercise_id
-      FROM submissions
-      WHERE student_id = ? AND is_correct = 1
-    `).all(parsedStudentId);
-    const solvedIds = new Set(solvedRows.map((r) => r.exercise_id));
+    if (req.user) {
+      const ownedId = resolveOwnedStudentId(req);
+      const db = getAppDb();
+      const solvedRows = db.prepare(`
+        SELECT DISTINCT exercise_id
+        FROM submissions
+        WHERE student_id = ? AND is_correct = 1
+      `).all(ownedId);
+      solvedIds = new Set(solvedRows.map((r) => r.exercise_id));
+    } else if (studentId !== undefined && studentId !== '') {
+      const err = new Error('Authentication required to view student-specific exercise progress.');
+      err.statusCode = 401;
+      return next(err);
+    }
 
     let items = getAllQuestions();
     if (concept) {
@@ -73,14 +95,23 @@ router.get('/:id', (req, res, next) => {
       err.statusCode = 404;
       return next(err);
     }
-    const parsedStudentId = parseInt(req.query.studentId, 10) || 1;
-    const db = getAppDb();
-    const solvedRow = db.prepare(`
-      SELECT 1 FROM submissions WHERE student_id = ? AND exercise_id = ? AND is_correct = 1 LIMIT 1
-    `).get(parsedStudentId, question.id);
+
+    let solved = false;
+    if (req.user) {
+      const ownedId = resolveOwnedStudentId(req);
+      const db = getAppDb();
+      const solvedRow = db.prepare(`
+        SELECT 1 FROM submissions WHERE student_id = ? AND exercise_id = ? AND is_correct = 1 LIMIT 1
+      `).get(ownedId, question.id);
+      solved = Boolean(solvedRow);
+    } else if (req.query.studentId !== undefined && req.query.studentId !== '') {
+      const err = new Error('Authentication required to view student-specific exercise progress.');
+      err.statusCode = 401;
+      return next(err);
+    }
 
     res.json({
-      exercise: sanitizeExercise(question, solvedRow ? new Set([question.id]) : new Set()),
+      exercise: sanitizeExercise(question, solved ? new Set([question.id]) : new Set()),
     });
   } catch (err) {
     next(err);
@@ -92,7 +123,7 @@ router.get('/:id', (req, res, next) => {
  * Deterministically evaluates the student's query, records submission, updates concept mastery,
  * and automatically analyzes incorrect submissions (with AI or deterministic fallback).
  */
-router.post('/:id/submit', requireBodyFields('query'), async (req, res, next) => {
+router.post('/:id/submit', requireAuth, requireBodyFields('query'), async (req, res, next) => {
   try {
     const question = getQuestionById(req.params.id);
     if (!question) {
@@ -101,7 +132,7 @@ router.post('/:id/submit', requireBodyFields('query'), async (req, res, next) =>
       return next(err);
     }
 
-    const studentId = parseInt(req.body.studentId, 10) || 1;
+    const studentId = resolveOwnedStudentId(req);
     const studentQuery = String(req.body.query);
 
     // 1. Deterministic evaluation

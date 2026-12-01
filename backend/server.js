@@ -5,17 +5,21 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
+const cookieParser = require('cookie-parser');
 
 const { initDatabases } = require('./src/database/init');
 const { closeAll } = require('./src/database/connection');
 const { errorHandler, createError } = require('./src/middleware/errorHandler');
+const { attachUser } = require('./src/middleware/auth');
 
+const authRoutes = require('./src/routes/auth');
 const sqlRoutes = require('./src/routes/sql');
 const exerciseRoutes = require('./src/routes/exercises');
 const assessmentRoutes = require('./src/routes/assessments');
 const progressRoutes = require('./src/routes/progress');
 const recommendationRoutes = require('./src/routes/recommendations');
 const analyzeRoutes = require('./src/routes/analyze');
+const datasetRoutes = require('./src/routes/datasets');
 
 function createApp() {
   const app = express();
@@ -38,7 +42,10 @@ function createApp() {
     })
   );
 
+  app.use('/api/datasets', express.json({ limit: '3mb' }));
   app.use(express.json({ limit: '100kb' }));
+  app.use(cookieParser());
+  app.use(attachUser);
 
   // Health Check
   app.get('/api/health', (req, res) => {
@@ -51,12 +58,14 @@ function createApp() {
   });
 
   // Domain API routes
+  app.use('/api/auth', authRoutes);
   app.use('/api/sql', sqlRoutes);
   app.use('/api/exercises', exerciseRoutes);
   app.use('/api/assessments', assessmentRoutes);
   app.use('/api/progress', progressRoutes);
   app.use('/api/recommendations', recommendationRoutes);
   app.use('/api/analyze', analyzeRoutes);
+  app.use('/api/datasets', datasetRoutes);
 
   // 404 for unknown API routes
   app.use('/api', (req, res, next) => {

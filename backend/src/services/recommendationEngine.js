@@ -131,7 +131,7 @@ function getRecommendations(studentId = 1, limit = 5) {
     nextAction = {
       type: 'take_diagnostic',
       title: 'Take Smart Diagnostic Assessment',
-      description: 'Complete a 7-question diagnostic across all SQL concepts so QueryCoach can detect your strengths and build your adaptive plan.',
+      description: 'Complete a concept-mapped diagnostic across all SQL modules so QueryCoach can detect your strengths and build your adaptive plan.',
       route: '/assessment',
     };
   } else if (analysis.weakConcepts.length > 0) {

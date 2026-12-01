@@ -7,7 +7,7 @@
  */
 
 const { getAppDb } = require('../database/connection');
-const { concepts } = require('../data/concepts');
+const { concepts, getConceptById } = require('../data/concepts');
 const { getQuestionsByConcept, getQuestionById } = require('../data/questions');
 const { evaluateQuery } = require('./queryEvaluator');
 const { detectMisconceptionPattern } = require('./fallbackAnalyzer');
@@ -31,14 +31,22 @@ function sanitizeQuestionForClient(q, conceptName) {
 }
 
 /**
- * Starts a new assessment ('diagnostic', 'practice', or 'post').
- * Selects 1 question per concept, avoiding previously seen assessment questions for this student.
+ * Starts a new assessment ('diagnostic', 'practice', 'post', or 'concept').
+ * Selects 1 question per concept (or up to 3 questions for a single concept assessment),
+ * avoiding previously seen assessment questions for this student.
  */
-function startAssessment(studentId = 1, type = 'diagnostic') {
+function startAssessment(studentId = 1, type = 'diagnostic', options = {}) {
   getStudentOrThrow(studentId);
-  const validTypes = ['diagnostic', 'practice', 'post'];
+  const validTypes = ['diagnostic', 'practice', 'post', 'concept'];
   if (!validTypes.includes(type)) {
     const err = new Error(`Invalid assessment type '${type}'. Must be one of: ${validTypes.join(', ')}`);
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const targetConceptId = options?.concept || null;
+  if (targetConceptId && !getConceptById(targetConceptId)) {
+    const err = new Error(`Unknown concept '${targetConceptId}' for assessment.`);
     err.statusCode = 400;
     throw err;
   }
@@ -54,38 +62,51 @@ function startAssessment(studentId = 1, type = 'diagnostic') {
   `).all(studentId);
   const seenQuestionIds = new Set(seenRows.map((r) => r.question_id));
 
-  // If there is an incomplete assessment of the same type, we still create a fresh set or allow fresh start
   const selectedQuestions = [];
 
-  for (const concept of concepts) {
+  if (targetConceptId) {
+    const concept = getConceptById(targetConceptId);
     const pool = getQuestionsByConcept(concept.id);
-    if (pool.length === 0) continue;
-
-    // Prioritize unseen questions; for diagnostic prefer diff 1-2, for post prefer diff 2-3
     const unseen = pool.filter((q) => !seenQuestionIds.has(q.id));
-    const candidates = unseen.length > 0 ? unseen : pool;
+    const ordered = [
+      ...unseen.sort((a, b) => a.difficulty - b.difficulty),
+      ...pool.filter((q) => seenQuestionIds.has(q.id)).sort((a, b) => a.difficulty - b.difficulty),
+    ];
+    for (const q of ordered.slice(0, 3)) {
+      selectedQuestions.push(sanitizeQuestionForClient(q, concept.name));
+    }
+  } else {
+    for (const concept of concepts) {
+      const pool = getQuestionsByConcept(concept.id);
+      if (pool.length === 0) continue;
 
-    const preferredSorted = [...candidates].sort((a, b) => {
-      if (type === 'post') {
-        return b.difficulty - a.difficulty;
-      }
-      // Diagnostic: prefer moderate difficulty (2, then 1, then 3)
-      const rank = (d) => (d === 2 ? 0 : d === 1 ? 1 : 2);
-      return rank(a.difficulty) - rank(b.difficulty);
-    });
+      const unseen = pool.filter((q) => !seenQuestionIds.has(q.id));
+      const candidates = unseen.length > 0 ? unseen : pool;
 
-    selectedQuestions.push(sanitizeQuestionForClient(preferredSorted[0], concept.name));
+      const preferredSorted = [...candidates].sort((a, b) => {
+        if (type === 'post') {
+          return b.difficulty - a.difficulty;
+        }
+        const rank = (d) => (d === 2 ? 0 : d === 1 ? 1 : 2);
+        return rank(a.difficulty) - rank(b.difficulty);
+      });
+
+      selectedQuestions.push(sanitizeQuestionForClient(preferredSorted[0], concept.name));
+    }
   }
+
+  const storedType = type === 'concept' ? 'practice' : type;
 
   const info = db.prepare(`
     INSERT INTO assessments (student_id, type, score, total)
     VALUES (?, ?, 0, ?)
-  `).run(studentId, type, selectedQuestions.length);
+  `).run(studentId, storedType, selectedQuestions.length);
 
   return {
     assessmentId: info.lastInsertRowid,
     studentId,
-    type,
+    type: storedType,
+    concept: targetConceptId,
     total: selectedQuestions.length,
     questions: selectedQuestions,
   };

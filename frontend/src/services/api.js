@@ -6,6 +6,7 @@ const API_BASE = '/api';
 
 async function request(path, options = {}) {
   const res = await fetch(`${API_BASE}${path}`, {
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
       ...(options.headers || {}),
@@ -34,6 +35,18 @@ async function request(path, options = {}) {
 export const api = {
   getHealth: () => request('/health'),
 
+  // Authentication & Profile
+  getMe: () => request('/auth/me'),
+  getProfile: () => request('/auth/profile'),
+  updateProfile: (name) =>
+    request('/auth/profile', { method: 'PATCH', body: JSON.stringify({ name }) }),
+  register: ({ name, email, password }) =>
+    request('/auth/register', { method: 'POST', body: JSON.stringify({ name, email, password }) }),
+  login: ({ email, password }) =>
+    request('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  loginAsGuest: () => request('/auth/guest', { method: 'POST' }),
+  logout: () => request('/auth/logout', { method: 'POST' }),
+
   // Students & Progress
   listStudents: () => request('/progress/students'),
   createStudent: (name) =>
@@ -50,6 +63,7 @@ export const api = {
   getSchema: () => request('/sql/schema'),
   executeSql: (query) =>
     request('/sql/execute', { method: 'POST', body: JSON.stringify({ query }) }),
+  resetWorkspace: () => request('/sql/reset-workspace', { method: 'POST' }),
 
   // Exercises
   getExercises: (params = {}) => {
@@ -68,10 +82,10 @@ export const api = {
     }),
 
   // Assessments
-  startAssessment: (studentId = 1, type = 'diagnostic') =>
+  startAssessment: (studentId = 1, type = 'diagnostic', concept = null) =>
     request('/assessments/start', {
       method: 'POST',
-      body: JSON.stringify({ studentId, type }),
+      body: JSON.stringify({ studentId, type, ...(concept ? { concept } : {}) }),
     }),
   submitAssessment: (assessmentId, answers) =>
     request(`/assessments/${assessmentId}/submit`, {
@@ -88,5 +102,30 @@ export const api = {
     request('/analyze', {
       method: 'POST',
       body: JSON.stringify({ studentId, questionId, query, persist }),
+    }),
+
+  // Custom CSV Datasets (isolated per-user)
+  listDatasets: () => request('/datasets'),
+  previewCsv: ({ csvContent, fileName }) =>
+    request('/datasets/preview', {
+      method: 'POST',
+      body: JSON.stringify({ csvContent, fileName }),
+    }),
+  importCsv: ({ csvContent, tableName, datasetName }) =>
+    request('/datasets/import', {
+      method: 'POST',
+      body: JSON.stringify({ csvContent, tableName, datasetName }),
+    }),
+  getDatasetSchema: (id) => request(`/datasets/${id}/schema`),
+  renameDataset: (id, { datasetName, tableName }) =>
+    request(`/datasets/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ datasetName, tableName }),
+    }),
+  deleteDataset: (id) => request(`/datasets/${id}`, { method: 'DELETE' }),
+  executeDatasetSql: (id, query) =>
+    request(`/datasets/${id}/execute`, {
+      method: 'POST',
+      body: JSON.stringify({ query }),
     }),
 };

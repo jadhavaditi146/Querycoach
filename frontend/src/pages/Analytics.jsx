@@ -103,9 +103,16 @@ export default function Analytics() {
           </h3>
           <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={conceptMastery} margin={{ top: 10, right: 10, left: -18, bottom: 20 }}>
+              <BarChart data={conceptMastery} margin={{ top: 10, right: 10, left: -18, bottom: 42 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="concept" tick={{ fill: '#94a3b8', fontSize: 11 }} />
+                <XAxis
+                  dataKey="concept"
+                  interval={0}
+                  angle={-32}
+                  textAnchor="end"
+                  height={56}
+                  tick={{ fill: '#94a3b8', fontSize: 10 }}
+                />
                 <YAxis domain={[0, 100]} tick={{ fill: '#94a3b8', fontSize: 11 }} />
                 <Tooltip
                   contentStyle={{
@@ -177,10 +184,17 @@ export default function Analytics() {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={prePostComparison.byConcept}
-                margin={{ top: 10, right: 10, left: -18, bottom: 20 }}
+                margin={{ top: 10, right: 10, left: -18, bottom: 42 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="concept" tick={{ fill: '#94a3b8', fontSize: 11 }} />
+                <XAxis
+                  dataKey="concept"
+                  interval={0}
+                  angle={-32}
+                  textAnchor="end"
+                  height={56}
+                  tick={{ fill: '#94a3b8', fontSize: 10 }}
+                />
                 <YAxis domain={[0, 100]} tick={{ fill: '#94a3b8', fontSize: 11 }} />
                 <Tooltip
                   contentStyle={{

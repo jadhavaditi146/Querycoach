@@ -6,17 +6,19 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { initDatabases } = require('../src/database/init');
+const { initDatabases, resetExerciseWorkspace } = require('../src/database/init');
 const { getAppDb, getExerciseDbReadOnly, closeAll } = require('../src/database/connection');
 const { executeReadOnlyQuery, validateReadOnlySql, getExerciseSchemaMetadata } = require('../src/services/sqlExecutor');
 const { getAllQuestions, getQuestionById, getQuestionsByConcept } = require('../src/data/questions');
 const { concepts, getAllConceptIds } = require('../src/data/concepts');
+const { getAllTeachingExamples } = require('../src/data/teachingExamples');
 const { evaluateQuery } = require('../src/services/queryEvaluator');
 const { startAssessment, submitAssessment, getAssessmentHistory } = require('../src/services/assessmentEngine');
 const { getStudentProgress, recordExerciseSubmission, getLearningAnalytics } = require('../src/services/performanceTracker');
 const { detectWeaknesses } = require('../src/services/weaknessDetector');
 const { getRecommendations } = require('../src/services/recommendationEngine');
 const { analyzeDeterministically } = require('../src/services/fallbackAnalyzer');
+const { analyzeMistake } = require('../src/services/aiAnalyzer');
 const { seedDemoStudent } = require('../src/database/demoSeed');
 
 // Fresh DB for each test run
@@ -28,6 +30,14 @@ before(() => {
   for (const f of ['querycoach.db', 'querycoach.db-wal', 'querycoach.db-shm', 'exercises.db', 'exercises.db-wal', 'exercises.db-shm']) {
     try { fs.unlinkSync(path.join(dataDir, f)); } catch {}
   }
+  const userDsDir = path.join(dataDir, 'user_datasets');
+  try {
+    if (fs.existsSync(userDsDir)) {
+      for (const f of fs.readdirSync(userDsDir)) {
+        try { fs.unlinkSync(path.join(userDsDir, f)); } catch {}
+      }
+    }
+  } catch {}
   initDatabases();
 });
 
@@ -161,11 +171,12 @@ describe('SQL Execution Security', () => {
 // 2. QUESTION BANK VALIDATION
 // ============================================================================
 describe('Question Bank', () => {
-  it('has questions for all 7 concepts', () => {
+  it('has questions for all 13 concepts', () => {
     const conceptIds = getAllConceptIds();
+    assert.equal(conceptIds.length, 13);
     for (const id of conceptIds) {
       const qs = getQuestionsByConcept(id);
-      assert.ok(qs.length >= 2, `Concept ${id} should have at least 2 questions, found ${qs.length}`);
+      assert.ok(qs.length >= 4, `Concept ${id} should have at least 4 questions, found ${qs.length}`);
     }
   });
 
@@ -257,12 +268,19 @@ describe('Query Evaluation', () => {
 // 4. ASSESSMENT ENGINE
 // ============================================================================
 describe('Assessment Engine', () => {
-  it('starts a diagnostic assessment with 7 questions (one per concept)', () => {
+  it('starts a diagnostic assessment covering all 13 concepts', () => {
     const session = startAssessment(1, 'diagnostic');
     assert.equal(session.type, 'diagnostic');
-    assert.equal(session.questions.length, 7);
+    assert.equal(session.questions.length, 13);
     const coveredConcepts = new Set(session.questions.map((q) => q.concept));
-    assert.equal(coveredConcepts.size, 7);
+    assert.equal(coveredConcepts.size, 13);
+  });
+
+  it('supports focused concept-level assessments', () => {
+    const session = startAssessment(1, 'concept', { concept: 'window' });
+    assert.equal(session.concept, 'window');
+    assert.ok(session.questions.length >= 3);
+    assert.ok(session.questions.every((q) => q.concept === 'window'));
   });
 
   it('submits and scores an assessment deterministically', () => {
@@ -278,7 +296,7 @@ describe('Assessment Engine', () => {
 
     const result = submitAssessment(session.assessmentId, answers);
     assert.equal(result.score, 1);
-    assert.equal(result.total, 7);
+    assert.equal(result.total, 13);
     assert.ok(result.conceptBreakdown.length >= 1);
   });
 
@@ -340,7 +358,7 @@ describe('Performance Tracking', () => {
     const progress = getStudentProgress(1);
     assert.ok(progress.student);
     assert.equal(progress.hasActivity, true);
-    assert.ok(progress.conceptProgress.length === 7);
+    assert.equal(progress.conceptProgress.length, 13);
     assert.ok(progress.summary.totalSubmissions >= 1);
   });
 });
@@ -387,9 +405,12 @@ describe('Deterministic Fallback Analyzer', () => {
     const q = getQuestionById('where-3');
     const evaluation = evaluateQuery(q, 'SELECT first_name, last_name, department_id FROM employees WHERE department_id = NULL');
     const analysis = analyzeDeterministically({ question: q, studentQuery: 'SELECT first_name, last_name, department_id FROM employees WHERE department_id = NULL', evaluation });
-    assert.equal(analysis.misconceptionType, 'null_equality_comparison');
+    assert.equal(analysis.misconceptionType, 'misunderstanding_null');
     assert.ok(analysis.explanation.includes('IS NULL'));
     assert.equal(analysis.hints.length, 3);
+    assert.ok(analysis.hint1 && analysis.hint2 && analysis.hint3);
+    assert.ok(analysis.example && analysis.example.query);
+    assert.ok(analysis.nextExercise);
   });
 
   it('detects wrong sort direction misconception', () => {
@@ -415,7 +436,7 @@ describe('Learning Analytics', () => {
   it('returns real analytics data from DB records', () => {
     const analytics = getLearningAnalytics(1);
     assert.ok(analytics.hasActivity);
-    assert.ok(analytics.conceptMastery.length === 7);
+    assert.equal(analytics.conceptMastery.length, 13);
     assert.ok(analytics.accuracyTrend.length >= 1);
     // Pre/post comparison exists if diagnostic was completed
     assert.ok(analytics.prePostComparison !== undefined);
@@ -423,12 +444,16 @@ describe('Learning Analytics', () => {
 });
 
 // ============================================================================
-// 8. EXPRESS API ROUTES (Programmatic)
+// 8. EXPRESS API ROUTES, AUTHENTICATION, RESET WORKSPACE & CSV IMPORT
 // ============================================================================
-describe('Express API Routes', () => {
+describe('Express API Routes & Security Isolation', () => {
   let app;
   let baseUrl;
   let server;
+  let guestCookie;
+  let userACookie;
+  let userAId;
+  let userBCookie;
 
   before(async () => {
     const { createApp } = require('../server');
@@ -438,6 +463,9 @@ describe('Express API Routes', () => {
     });
     const port = server.address().port;
     baseUrl = `http://127.0.0.1:${port}`;
+
+    const guestRes = await fetch(`${baseUrl}/api/auth/guest`, { method: 'POST' });
+    guestCookie = guestRes.headers.get('set-cookie').split(';')[0];
   });
 
   after(() => {
@@ -458,7 +486,7 @@ describe('Express API Routes', () => {
     assert.equal(data.tables.length, 4);
   });
 
-  it('POST /api/sql/execute runs valid queries', async () => {
+  it('POST /api/sql/execute runs valid queries and bounded recursive CTEs', async () => {
     const res = await fetch(`${baseUrl}/api/sql/execute`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -467,6 +495,18 @@ describe('Express API Routes', () => {
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.equal(data.rows[0].cnt, 35);
+
+    const recRes = await fetch(`${baseUrl}/api/sql/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        query: 'WITH RECURSIVE inf(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM inf) SELECT n FROM inf',
+      }),
+    });
+    assert.equal(recRes.status, 200);
+    const recData = await recRes.json();
+    assert.equal(recData.truncated, true);
+    assert.equal(recData.rowCount, 500);
   });
 
   it('POST /api/sql/execute rejects DROP', async () => {
@@ -478,26 +518,201 @@ describe('Express API Routes', () => {
     assert.equal(res.status, 400);
   });
 
-  it('GET /api/exercises returns exercise list', async () => {
+  it('POST /api/sql/reset-workspace restores sample database while preserving learning history', async () => {
+    const beforeProg = getStudentProgress(1);
+    const res = await fetch(`${baseUrl}/api/sql/reset-workspace`, { method: 'POST' });
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.success, true);
+    assert.equal(data.schema.tables.length, 4);
+
+    const afterProg = getStudentProgress(1);
+    assert.equal(afterProg.summary.totalSubmissions, beforeProg.summary.totalSubmissions);
+  });
+
+  it('GET /api/exercises returns all 52 exercises with independent teaching examples', async () => {
     const res = await fetch(`${baseUrl}/api/exercises`);
     assert.equal(res.status, 200);
     const data = await res.json();
-    assert.ok(data.exercises.length >= 20);
+    assert.equal(data.concepts.length, 13);
+    assert.equal(data.exercises.length, 52);
+    for (const ex of data.exercises) {
+      assert.ok(ex.teachingExample, `${ex.id} should include teachingExample`);
+      assert.equal(ex.expectedSql, undefined, `${ex.id} must not expose expectedSql`);
+    }
   });
 
-  it('GET /api/progress returns student progress', async () => {
-    const res = await fetch(`${baseUrl}/api/progress?studentId=1`);
-    assert.equal(res.status, 200);
-    const data = await res.json();
-    assert.ok(data.conceptProgress.length === 7);
+  it('teaching examples never duplicate any exercise expectedSql', () => {
+    const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').replace(/;$/, '').trim();
+    const expectedSolutions = new Set(getAllQuestions().map((q) => norm(q.expectedSql)));
+    const examples = getAllTeachingExamples();
+    assert.equal(examples.length, 13);
+    for (const ex of examples) {
+      assert.ok(!expectedSolutions.has(norm(ex.query)), `Teaching example ${ex.id} duplicated an exercise answer!`);
+      assert.ok(ex.question && ex.query && ex.explanation && Array.isArray(ex.expectedOutput) && ex.expectedOutput.length > 0);
+    }
   });
 
-  it('GET /api/recommendations returns adaptive recommendations', async () => {
-    const res = await fetch(`${baseUrl}/api/recommendations?studentId=1`);
-    assert.equal(res.status, 200);
-    const data = await res.json();
-    assert.ok(data.recommendations);
-    assert.ok(data.nextAction);
+  it('rejects unauthenticated access to protected progress & assessment routes (401)', async () => {
+    const progRes = await fetch(`${baseUrl}/api/progress`);
+    assert.equal(progRes.status, 401);
+    const recRes = await fetch(`${baseUrl}/api/recommendations`);
+    assert.equal(recRes.status, 401);
+    const dsRes = await fetch(`${baseUrl}/api/datasets`);
+    assert.equal(dsRes.status, 401);
+  });
+
+  it('supports registration, unique emails, login, logout, and cross-student isolation', async () => {
+    const emailA = `student_a_${Date.now()}@example.com`;
+    const regA = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Student A', email: emailA, password: 'password123' }),
+    });
+    assert.equal(regA.status, 201);
+    userACookie = regA.headers.get('set-cookie').split(';')[0];
+    const dataA = await regA.json();
+    userAId = dataA.user.id;
+    assert.equal(dataA.user.password_hash, undefined);
+
+    // Duplicate email rejected
+    const dupRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Dup User', email: emailA, password: 'password123' }),
+    });
+    assert.equal(dupRes.status, 409);
+
+    // Register User B
+    const regB = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Student B', email: `student_b_${Date.now()}@example.com`, password: 'password123' }),
+    });
+    assert.equal(regB.status, 201);
+    userBCookie = regB.headers.get('set-cookie').split(';')[0];
+
+    // Cross-student access rejected with 403
+    const crossProg = await fetch(`${baseUrl}/api/progress?studentId=${userAId}`, {
+      headers: { Cookie: userBCookie },
+    });
+    assert.equal(crossProg.status, 403);
+
+    // Logout & Login cycle
+    const outRes = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: { Cookie: userACookie },
+    });
+    assert.equal(outRes.status, 200);
+    const staleProg = await fetch(`${baseUrl}/api/progress`, { headers: { Cookie: userACookie } });
+    assert.equal(staleProg.status, 401);
+
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: emailA, password: 'password123' }),
+    });
+    assert.equal(loginRes.status, 200);
+    userACookie = loginRes.headers.get('set-cookie').split(';')[0];
+  });
+
+  it('imports CSV datasets with validation, per-user isolation, rename, execution, and delete', async () => {
+    const csv = 'id,city,revenue\n1,Seattle,420.5\n2,Austin,310.0\n';
+
+    // Reject malformed CSV
+    const badRes = await fetch(`${baseUrl}/api/datasets/preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: userACookie },
+      body: JSON.stringify({ csvContent: 'a,b\n1', fileName: 'broken.csv' }),
+    });
+    assert.equal(badRes.status, 400);
+
+    // Import valid CSV for Student A
+    const impRes = await fetch(`${baseUrl}/api/datasets/import`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: userACookie },
+      body: JSON.stringify({ csvContent: csv, tableName: 'city_sales', datasetName: 'City Sales' }),
+    });
+    assert.equal(impRes.status, 201);
+    const impData = await impRes.json();
+    const dsId = impData.dataset.id;
+    assert.equal(impData.dataset.rowCount, 2);
+
+    // Query as Student A
+    const execRes = await fetch(`${baseUrl}/api/datasets/${dsId}/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: userACookie },
+      body: JSON.stringify({ query: 'SELECT city, revenue FROM city_sales WHERE revenue > 400' }),
+    });
+    assert.equal(execRes.status, 200);
+    const execData = await execRes.json();
+    assert.equal(execData.rows[0].city, 'Seattle');
+
+    // Enforce read-only security on custom dataset
+    const dropRes = await fetch(`${baseUrl}/api/datasets/${dsId}/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: userACookie },
+      body: JSON.stringify({ query: 'DROP TABLE city_sales' }),
+    });
+    assert.equal(dropRes.status, 400);
+
+    // Student B cannot access Student A's dataset
+    const crossDs = await fetch(`${baseUrl}/api/datasets/${dsId}/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: userBCookie },
+      body: JSON.stringify({ query: 'SELECT * FROM city_sales' }),
+    });
+    assert.equal(crossDs.status, 403);
+
+    // Rename & delete as Student A
+    const renRes = await fetch(`${baseUrl}/api/datasets/${dsId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: userACookie },
+      body: JSON.stringify({ datasetName: 'Regional Sales', tableName: 'regional_sales' }),
+    });
+    assert.equal(renRes.status, 200);
+
+    const delRes = await fetch(`${baseUrl}/api/datasets/${dsId}`, {
+      method: 'DELETE',
+      headers: { Cookie: userACookie },
+    });
+    assert.equal(delRes.status, 200);
+  });
+
+  it('returns progress, recommendations, lessons, and AI fallback explanations for authenticated student', async () => {
+    const progRes = await fetch(`${baseUrl}/api/progress`, { headers: { Cookie: guestCookie } });
+    assert.equal(progRes.status, 200);
+    const progData = await progRes.json();
+    assert.equal(progData.conceptProgress.length, 13);
+
+    const recRes = await fetch(`${baseUrl}/api/recommendations`, { headers: { Cookie: guestCookie } });
+    assert.equal(recRes.status, 200);
+    const recData = await recRes.json();
+    assert.ok(recData.recommendations);
+    assert.ok(recData.nextAction);
+
+    const lessonRes = await fetch(`${baseUrl}/api/recommendations/lessons`, { headers: { Cookie: guestCookie } });
+    assert.equal(lessonRes.status, 200);
+    const lessonData = await lessonRes.json();
+    assert.equal(lessonData.lessons.length, 13);
+
+    // AI fallback works without GEMINI_API_KEY
+    const prevKey = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEY = '';
+    try {
+      const fbRes = await analyzeMistake({
+        studentId: 1,
+        questionId: 'groupby-1',
+        studentQuery: 'SELECT status, COUNT(*) AS project_count FROM projects;',
+        persist: false,
+      });
+      assert.equal(fbRes.isCorrect, false);
+      assert.equal(fbRes.source, 'deterministic');
+      assert.equal(fbRes.misconceptionType, 'missing_group_by');
+      assert.ok(fbRes.example && fbRes.hint1 && fbRes.hint2 && fbRes.hint3);
+    } finally {
+      process.env.GEMINI_API_KEY = prevKey;
+    }
   });
 
   it('GET /api/404 returns 404 for unknown route', async () => {

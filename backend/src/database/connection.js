@@ -63,13 +63,20 @@ function ensureDataDir() {
   }
 }
 
+function closeExerciseReadOnly() {
+  if (exerciseDbReadOnly) {
+    exerciseDbReadOnly.close();
+    exerciseDbReadOnly = null;
+  }
+}
+
 /**
  * Closes all open database connections.
  */
 function closeAll() {
   if (appDb) { appDb.close(); appDb = null; }
   if (exerciseDb) { exerciseDb.close(); exerciseDb = null; }
-  if (exerciseDbReadOnly) { exerciseDbReadOnly.close(); exerciseDbReadOnly = null; }
+  closeExerciseReadOnly();
 }
 
 module.exports = {
@@ -77,5 +84,6 @@ module.exports = {
   getExerciseDb,
   getExerciseDbReadOnly,
   ensureDataDir,
+  closeExerciseReadOnly,
   closeAll,
 };

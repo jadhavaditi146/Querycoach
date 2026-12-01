@@ -20,6 +20,9 @@ import {
   Terminal,
   BookOpen,
   TrendingUp,
+  Database,
+  Sparkles,
+  User,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useStudent } from '../context/useStudent';
@@ -145,7 +148,7 @@ export default function Dashboard() {
         <div className="rounded-xl border border-slate-800 bg-[#0b1120] p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-slate-100">
-              Core SQL Curriculum (7 Concepts)
+              Core &amp; Advanced SQL Curriculum ({progress.conceptProgress.length} Modules)
             </h3>
             <span className="text-xs text-slate-400">No attempts recorded yet</span>
           </div>
@@ -164,25 +167,88 @@ export default function Dashboard() {
             ))}
           </div>
         </div>
+
+        {progress.importedDatasets?.length > 0 && (
+          <div className="rounded-xl border border-slate-800 bg-[#0b1120] p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
+                <Database className="w-4 h-4 text-blue-400" />
+                <span>Your Imported Datasets ({progress.importedDatasets.length})</span>
+              </div>
+              <Link to="/playground" className="text-xs text-indigo-400 hover:text-indigo-300">
+                Open in Playground →
+              </Link>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {progress.importedDatasets.map((ds) => (
+                <div
+                  key={ds.id}
+                  className="rounded-lg border border-slate-800 bg-slate-900/50 p-3 space-y-1"
+                >
+                  <p className="text-xs font-medium text-slate-200 truncate">{ds.datasetName}</p>
+                  <p className="text-[11px] font-mono text-slate-400">
+                    {ds.tableName} · {ds.rowCount} rows
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     );
   }
 
-  const { summary, conceptProgress, weakConcepts, recentSubmissions } = progress;
+  const {
+    summary,
+    conceptProgress,
+    weakConcepts,
+    recentSubmissions,
+    recentMisconceptions = [],
+    importedDatasets = [],
+  } = progress;
   const nextAction = recommendations?.nextAction;
 
   return (
     <div className="space-y-6">
+      {/* Authenticated Learner Summary Bar */}
+      <div className="rounded-xl border border-slate-800 bg-[#0b1120] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-lg bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-300 shrink-0">
+            <User className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs sm:text-sm font-semibold text-slate-100 truncate">
+              {activeStudent?.name}
+            </p>
+            <p className="text-[11px] text-slate-400 truncate">
+              {activeStudent?.isGuest ? 'Guest Learning Session' : activeStudent?.email}
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 text-slate-300">
+            Completed Modules:{' '}
+            <strong className="text-emerald-300">
+              {summary.modulesCompleted ?? summary.conceptsMastered}/{summary.totalConcepts}
+            </strong>
+          </span>
+          <span className="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 text-slate-300">
+            Imported Datasets:{' '}
+            <strong className="text-blue-300">{summary.importedDatasetsCount ?? 0}</strong>
+          </span>
+        </div>
+      </div>
+
       {/* Top KPI Cards — 100% Real DB Records */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-xl border border-slate-800 bg-[#0b1120] p-4 space-y-1">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Overall Mastery</span>
+            <span>Overall Proficiency</span>
             <Award className="w-4 h-4 text-indigo-400" />
           </div>
           <p className="text-2xl font-semibold text-slate-100">{summary.overallMastery}%</p>
           <p className="text-xs text-slate-500">
-            {summary.conceptsMastered} of {summary.totalConcepts} concepts mastered
+            {summary.modulesCompleted ?? summary.conceptsMastered} of {summary.totalConcepts} modules completed
           </p>
         </div>
 
@@ -210,7 +276,7 @@ export default function Dashboard() {
 
         <div className="rounded-xl border border-slate-800 bg-[#0b1120] p-4 space-y-1">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Assessments</span>
+            <span>Assessments &amp; Datasets</span>
             <TrendingUp className="w-4 h-4 text-blue-400" />
           </div>
           <p className="text-2xl font-semibold text-slate-100">
@@ -218,8 +284,9 @@ export default function Dashboard() {
           </p>
           <p className="text-xs text-slate-500">
             {comparison?.overallGain !== null && comparison?.overallGain !== undefined
-              ? `${comparison.overallGain >= 0 ? '+' : ''}${comparison.overallGain}% pre/post gain`
-              : `${summary.diagnosticCount} diagnostic completed`}
+              ? `${comparison.overallGain >= 0 ? '+' : ''}${comparison.overallGain}% pre/post gain · `
+              : `${summary.diagnosticCount} diagnostic · `}
+            {summary.importedDatasetsCount ?? 0} CSV dataset(s)
           </p>
         </div>
       </div>
@@ -258,12 +325,16 @@ export default function Dashboard() {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={conceptProgress}
-                margin={{ top: 8, right: 12, left: -16, bottom: 20 }}
+                margin={{ top: 8, right: 12, left: -16, bottom: 42 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
                 <XAxis
                   dataKey="concept"
-                  tick={{ fill: '#94a3b8', fontSize: 11 }}
+                  interval={0}
+                  angle={-32}
+                  textAnchor="end"
+                  height={56}
+                  tick={{ fill: '#94a3b8', fontSize: 10 }}
                   axisLine={{ stroke: '#334155' }}
                 />
                 <YAxis
@@ -381,6 +452,79 @@ export default function Dashboard() {
                     }`}
                   >
                     {sub.isCorrect ? 'Passed' : 'Needs Review'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* AI-Detected Misconceptions & Imported Datasets */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="rounded-xl border border-slate-800 bg-[#0b1120] p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-purple-400" />
+              <h3 className="text-sm font-semibold text-slate-100">AI-Detected Misconceptions</h3>
+            </div>
+            <Link to="/analytics" className="text-xs text-indigo-400 hover:text-indigo-300">
+              View All →
+            </Link>
+          </div>
+          {recentMisconceptions.length === 0 ? (
+            <p className="text-xs text-slate-400">
+              No conceptual misconceptions recorded yet.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {recentMisconceptions.slice(0, 4).map((m) => (
+                <div
+                  key={m.id}
+                  className="rounded-lg border border-purple-500/20 bg-purple-950/10 p-3 space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-indigo-300">
+                      {m.conceptName} · {m.exercise_id}
+                    </span>
+                    <code className="text-[11px] text-purple-300">{m.misconception_type}</code>
+                  </div>
+                  <p className="text-xs text-slate-300 line-clamp-2">{m.explanation}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-xl border border-slate-800 bg-[#0b1120] p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Database className="w-4 h-4 text-blue-400" />
+              <h3 className="text-sm font-semibold text-slate-100">Imported Datasets</h3>
+            </div>
+            <Link to="/playground" className="text-xs text-indigo-400 hover:text-indigo-300">
+              Manage / Import →
+            </Link>
+          </div>
+          {importedDatasets.length === 0 ? (
+            <p className="text-xs text-slate-400">
+              No custom CSV datasets imported yet. Upload a CSV in the SQL Playground to practice on your own tables.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {importedDatasets.slice(0, 5).map((ds) => (
+                <div
+                  key={ds.id}
+                  className="rounded-lg border border-slate-800/80 bg-slate-900/40 px-3 py-2.5 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-slate-200 truncate">{ds.datasetName}</p>
+                    <p className="text-[11px] font-mono text-slate-400 truncate">
+                      Table: {ds.tableName}
+                    </p>
+                  </div>
+                  <span className="shrink-0 text-[11px] px-2 py-0.5 rounded bg-blue-500/15 text-blue-300">
+                    {ds.rowCount} rows
                   </span>
                 </div>
               ))}

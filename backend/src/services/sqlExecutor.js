@@ -36,7 +36,6 @@ const FORBIDDEN_KEYWORDS = new Set([
   'SAVEPOINT',
   'RELEASE',
   'EXPLAIN',
-  'RECURSIVE',
   'LOAD_EXTENSION',
   'FTS3_TOKENIZER',
   'SQLITE_MASTER',
@@ -309,16 +308,16 @@ function formatRows(columns, rawRows) {
 }
 
 /**
- * Executes a validated read-only SQL query against exercises.db.
+ * Executes a validated read-only SQL query against any given read-only SQLite connection.
+ * @param {object} db - better-sqlite3 Database instance opened in readonly mode
  * @param {string} rawSql
  * @param {{ maxRows?: number, timeoutMs?: number }} options
  */
-function executeReadOnlyQuery(rawSql, options = {}) {
+function executeReadOnlyOnConnection(db, rawSql, options = {}) {
   const maxRows = Math.min(options.maxRows || MAX_ROWS, MAX_ROWS);
   const timeoutMs = Math.min(options.timeoutMs || MAX_EXECUTION_MS, MAX_EXECUTION_MS);
 
   const normalizedSql = validateReadOnlySql(rawSql);
-  const db = getExerciseDbReadOnly();
   const startTime = Date.now();
 
   let stmt;
@@ -389,6 +388,16 @@ function executeReadOnlyQuery(rawSql, options = {}) {
 }
 
 /**
+ * Executes a validated read-only SQL query against exercises.db.
+ * @param {string} rawSql
+ * @param {{ maxRows?: number, timeoutMs?: number }} options
+ */
+function executeReadOnlyQuery(rawSql, options = {}) {
+  const db = getExerciseDbReadOnly();
+  return executeReadOnlyOnConnection(db, rawSql, options);
+}
+
+/**
  * Returns schema metadata for the sample employee database (exercises.db)
  * for the frontend Schema Viewer.
  */
@@ -427,6 +436,7 @@ function getExerciseSchemaMetadata() {
 
 module.exports = {
   executeReadOnlyQuery,
+  executeReadOnlyOnConnection,
   validateReadOnlySql,
   getExerciseSchemaMetadata,
   SqlSecurityError,

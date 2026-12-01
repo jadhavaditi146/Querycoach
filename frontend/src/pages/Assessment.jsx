@@ -94,11 +94,11 @@ export default function Assessment() {
 
   const currentQuestion = session?.questions?.[currentIndex] || null;
 
-  const handleStart = async (type) => {
+  const handleStart = async (type, concept = null) => {
     setSubmitError(null);
     setResultState({ studentId, data: null });
     try {
-      const data = await api.startAssessment(studentId, type);
+      const data = await api.startAssessment(studentId, type, concept);
       const initialAnswers = {};
       for (const q of data.questions) {
         initialAnswers[q.id] = q.starterSql || '';
@@ -144,6 +144,16 @@ export default function Assessment() {
     } finally {
       setRunningPreview(false);
     }
+  };
+
+  const handleResetCurrentAnswer = () => {
+    if (!currentQuestion) return;
+    setAnswers((prev) => ({
+      ...prev,
+      [currentQuestion.id]: currentQuestion.starterSql || '',
+    }));
+    setPreviewResult(null);
+    setPreviewError(null);
   };
 
   const handleSubmitAssessment = async () => {
@@ -331,6 +341,14 @@ export default function Assessment() {
                   <Play className="w-3.5 h-3.5 text-blue-400" />
                   <span>{runningPreview ? 'Running...' : 'Test Run Query'}</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={handleResetCurrentAnswer}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-slate-300"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset Query</span>
+                </button>
               </div>
 
               <div className="flex items-center gap-2">
@@ -375,12 +393,37 @@ export default function Assessment() {
     );
   }
 
-  const preferredType = searchParams.get('type') === 'post' ? 'post' : 'diagnostic';
+  const preferredType = searchParams.get('type') === 'post' ? 'post' : searchParams.get('type') === 'concept' ? 'concept' : 'diagnostic';
+  const paramConcept = searchParams.get('concept') || '';
   const hasDiagnostic = history.some((h) => h.type === 'diagnostic');
 
   return (
     <div className="space-y-6">
       {error && <ErrorDisplay error={error} />}
+
+      {preferredType === 'concept' && paramConcept && (
+        <div className="rounded-xl border border-blue-500/35 bg-blue-950/15 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <span className="text-xs font-semibold text-blue-300 uppercase tracking-wider">
+              Focused Module Quiz
+            </span>
+            <h2 className="text-base sm:text-lg font-semibold text-slate-100">
+              Concept Assessment: {paramConcept.toUpperCase()}
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-400">
+              Test your mastery on this specific SQL module with up to 3 unseen curated SQL questions.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleStart('concept', paramConcept)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs sm:text-sm font-medium text-white shrink-0 transition-colors"
+          >
+            <ArrowRight className="w-4 h-4" />
+            <span>Start Module Quiz</span>
+          </button>
+        </div>
+      )}
 
       {/* Assessment Launcher */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -393,7 +436,7 @@ export default function Assessment() {
           </div>
           <h2 className="text-lg font-semibold text-slate-100">Smart Diagnostic Assessment</h2>
           <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-            7 concept-mapped SQL questions covering SELECT, WHERE, ORDER BY, Aggregates, GROUP BY, INNER JOIN, and LEFT JOIN. Retakes automatically pick fresh questions.
+            13 concept-mapped SQL questions covering core querying, joins, subqueries, CASE, window functions, CTEs, advanced SQL, and database fundamentals. Retakes automatically pick fresh questions.
           </p>
           <button
             type="button"

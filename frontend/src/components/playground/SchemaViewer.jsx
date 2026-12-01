@@ -15,12 +15,14 @@ export default function SchemaViewer({ schema, loading, onInsertText }) {
 
   return (
     <div className="rounded-xl border border-slate-800 bg-[#0b1120] overflow-hidden">
-      <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Database className="w-4 h-4 text-indigo-400" />
-          <h3 className="text-sm font-semibold text-slate-100">Sample Employee DB</h3>
+      <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <Database className="w-4 h-4 text-indigo-400 shrink-0" />
+          <h3 className="text-sm font-semibold text-slate-100 truncate">
+            {schema?.database || 'Sample Employee DB'}
+          </h3>
         </div>
-        <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">
+        <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 shrink-0">
           Read-only
         </span>
       </div>
@@ -32,7 +34,10 @@ export default function SchemaViewer({ schema, loading, onInsertText }) {
       ) : (
         <div className="divide-y divide-slate-800/70">
           {schema.tables.map((table) => {
-            const isOpen = Boolean(expanded[table.name]);
+            const isOpen =
+              expanded[table.name] !== undefined
+                ? Boolean(expanded[table.name])
+                : schema.tables.length === 1;
             return (
               <div key={table.name}>
                 <button

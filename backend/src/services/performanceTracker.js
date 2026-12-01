@@ -5,6 +5,7 @@
 
 const { getAppDb } = require('../database/connection');
 const { concepts, getConceptById } = require('../data/concepts');
+const { getQuestionsByConcept } = require('../data/questions');
 
 /**
  * Computes weighted mastery (0-100) for a concept from attempt history.
@@ -63,8 +64,16 @@ function createStudent(name) {
     err.statusCode = 400;
     throw err;
   }
-  const info = db.prepare('INSERT INTO students (name) VALUES (?)').run(trimmed);
-  return db.prepare('SELECT id, name, created_at FROM students WHERE id = ?').get(info.lastInsertRowid);
+  const nextId = Math.max(
+    db.prepare('SELECT COALESCE(MAX(id), 0) AS maxId FROM students').get().maxId,
+    db.prepare('SELECT COALESCE(MAX(id), 0) AS maxId FROM users').get().maxId
+  ) + 1;
+  db.prepare('INSERT INTO students (id, name) VALUES (?, ?)').run(nextId, trimmed);
+  db.prepare(`
+    INSERT OR IGNORE INTO users (id, name, email, password_hash, is_guest)
+    VALUES (?, ?, ?, '!legacy_profile!', 0)
+  `).run(nextId, trimmed, `learner_${nextId}@querycoach.local`);
+  return db.prepare('SELECT id, name, created_at FROM students WHERE id = ?').get(nextId);
 }
 
 /**
@@ -277,8 +286,39 @@ function getStudentProgress(studentId = 1) {
     SELECT COUNT(*) AS count FROM misconceptions WHERE student_id = ?
   `).get(studentId).count;
 
+  const recentMisconceptions = db.prepare(`
+    SELECT id, concept, exercise_id, student_query, misconception_type, explanation, created_at
+    FROM misconceptions
+    WHERE student_id = ?
+    ORDER BY created_at DESC, id DESC
+    LIMIT 5
+  `).all(studentId);
+
   const sessionCount = db.prepare(`
     SELECT COUNT(*) AS count FROM learning_sessions WHERE student_id = ?
+  `).get(studentId).count;
+
+  const solvedExerciseRows = db.prepare(`
+    SELECT DISTINCT exercise_id FROM submissions WHERE student_id = ? AND is_correct = 1
+  `).all(studentId);
+  const solvedExerciseSet = new Set(solvedExerciseRows.map((r) => r.exercise_id));
+
+  const modulesCompleted = conceptProgress.filter((cp) => {
+    if (cp.status === 'mastered') return true;
+    const pool = getQuestionsByConcept(cp.concept);
+    return pool.length > 0 && pool.every((q) => solvedExerciseSet.has(q.id));
+  }).length;
+
+  const importedDatasets = db.prepare(`
+    SELECT id, dataset_name, table_name, row_count, created_at
+    FROM user_datasets
+    WHERE user_id = ?
+    ORDER BY created_at DESC, id DESC
+    LIMIT 10
+  `).all(studentId);
+
+  const importedDatasetsCount = db.prepare(`
+    SELECT COUNT(*) AS count FROM user_datasets WHERE user_id = ?
   `).get(studentId).count;
 
   const hasActivity =
@@ -291,6 +331,7 @@ function getStudentProgress(studentId = 1) {
     summary: {
       overallMastery,
       conceptsMastered: conceptProgress.filter((c) => c.status === 'mastered').length,
+      modulesCompleted,
       totalConcepts: concepts.length,
       totalSubmissions: submissionStats.totalSubmissions,
       correctSubmissions: submissionStats.correctSubmissions,
@@ -300,12 +341,24 @@ function getStudentProgress(studentId = 1) {
       postCount,
       misconceptionCount,
       sessionCount,
+      importedDatasetsCount,
     },
     conceptProgress,
     recentSubmissions: recentSubmissions.map((s) => ({
       ...s,
       isCorrect: s.is_correct === 1,
       conceptName: getConceptById(s.concept)?.name || s.concept,
+    })),
+    recentMisconceptions: recentMisconceptions.map((m) => ({
+      ...m,
+      conceptName: getConceptById(m.concept)?.name || m.concept,
+    })),
+    importedDatasets: importedDatasets.map((d) => ({
+      id: d.id,
+      datasetName: d.dataset_name,
+      tableName: d.table_name,
+      rowCount: d.row_count,
+      createdAt: d.created_at,
     })),
     assessments: completedAssessments,
   };
