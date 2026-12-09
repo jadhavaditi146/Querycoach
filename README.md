@@ -1,5 +1,7 @@
 # QueryCoach — Your Personal AI-Powered SQL Learning Companion
 
+> Live Demo: [Launch QueryCoach](https://querycoach-850bydjo1-jadhavaditi146-gmailcoms-projects.vercel.app)
+
 > **Track C3: A Tutor for Every Learner** · LLM Apps Hackathon
 
 QueryCoach is an adaptive SQL learning platform that helps students understand *why* a query is incorrect—not just whether it passed or failed. It combines SQL practice, concept-level performance tracking, misconception analysis, and targeted recommendations in one learning workflow.
