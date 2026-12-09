@@ -4,7 +4,7 @@
 
 require('dotenv').config();
 const express = require('express');
-const cors = require('cors');
+
 const cookieParser = require('cookie-parser');
 
 const { initDatabases } = require('./src/database/init');
@@ -24,23 +24,6 @@ const datasetRoutes = require('./src/routes/datasets');
 function createApp() {
   const app = express();
 
-  const allowedOrigin = process.env.FRONTEND_URL || 'http://localhost:5173';
-  app.use(
-    cors({
-      origin: (origin, callback) => {
-        // Allow requests with no origin (curl, same-origin proxy, tests) or configured/local dev origins
-        if (
-          !origin ||
-          origin === allowedOrigin ||
-          /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin)
-        ) {
-          return callback(null, true);
-        }
-        return callback(new Error('Not allowed by CORS'));
-      },
-      credentials: true,
-    })
-  );
 
   app.use('/api/datasets', express.json({ limit: '3mb' }));
   app.use(express.json({ limit: '100kb' }));
